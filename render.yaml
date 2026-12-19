@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: find-plane-head
+    runtime: node
+    plan: free
+    numInstances: 1
+    buildCommand: "node --version"
+    startCommand: "npm start"
+    healthCheckPath: "/health"
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production

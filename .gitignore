@@ -1,0 +1,10 @@
+node_modules/
+.skill/
+dist/
+find-plane-head.zip
+scripts/pack.mjs
+*.docx
+.DS_Store
+Thumbs.db
+*.log
+.env

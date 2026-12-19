@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>找飞机头 · 纸笔空战</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <canvas id="celebration-canvas" class="celebration-canvas" aria-hidden="true"></canvas>
+
+  <header class="site-bar">
+    <div class="site-bar-inner">
+      <button id="btn-brand-home" type="button" class="brand-btn" aria-label="返回首页">
+        <svg class="brand-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 3L10 14" />
+          <path d="M21 3L14 21L10 14L3 10L21 3Z" />
+        </svg>
+        <span class="brand-title">找飞机头</span>
+      </button>
+
+      <div class="site-actions">
+        <span id="conn-indicator" class="conn-indicator is-hidden" hidden>
+          <span class="conn-dot" aria-hidden="true"></span>
+          <span id="conn-text">已连接</span>
+        </span>
+        <button id="btn-rules" type="button" class="ghost-btn">规则</button>
+        <button id="btn-sound" type="button" class="ghost-btn" aria-pressed="true">
+          <svg id="icon-sound-on" class="inline-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M18.8 5.8a9 9 0 0 1 0 12.4" />
+          </svg>
+          <svg id="icon-sound-off" class="inline-icon is-hidden" hidden viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <line x1="22" y1="9" x2="16" y2="15" />
+            <line x1="16" y1="9" x2="22" y2="15" />
+          </svg>
+          <span id="sound-label">音效</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <!-- ==================== 1. 首页 ==================== -->
+    <section id="view-home" class="view-section" aria-label="首页">
+      <div class="home-shell">
+        <div class="home-intro">
+          <h1 class="home-heading">纸笔空战 · 找飞机头</h1>
+          <p class="home-lead">在 10×10 格纸中藏好 3 架飞机，与好友实时轮流侦察，先击毁全部 3 个机头者胜。</p>
+        </div>
+
+        <div class="surface-card home-primary-card">
+          <div class="card-header-row">
+            <h2 class="section-title">双人同步对战</h2>
+            <span class="subtle-meta">实时联机 · 同码即配</span>
+          </div>
+          <p class="section-desc">与好友输入相同的 6 位房间码，双方将自动进入同一间对局室。</p>
+
+          <div class="field-row">
+            <label class="field-label" for="input-room-code">房间码</label>
+            <input
+              id="input-room-code"
+              class="text-input code-field"
+              type="text"
+              maxlength="12"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="输入 6 位房间码，例如 K7M9P2"
+            />
+          </div>
+
+          <div class="field-row field-row-compact">
+            <label class="field-label" for="input-nickname">你的称呼（选填）</label>
+            <input
+              id="input-nickname"
+              class="text-input"
+              type="text"
+              maxlength="12"
+              autocomplete="off"
+              placeholder="留空则自动分配代号"
+            />
+          </div>
+
+          <p id="home-error" class="form-feedback is-hidden" hidden role="alert"></p>
+
+          <div class="btn-stack">
+            <button id="btn-join-or-create" type="button" class="btn btn-primary btn-full">输入同码进入</button>
+            <button id="btn-create-random" type="button" class="btn btn-secondary btn-full">随机创建房间</button>
+          </div>
+        </div>
+
+        <div class="surface-card home-secondary-card">
+          <button id="btn-ai-mode" type="button" class="ai-entry-btn">
+            <span class="ai-entry-text">
+              <span class="ai-entry-title">单人打电脑</span>
+              <span class="ai-entry-sub">标准推理电脑陪练 · 同样包含 3 分钟布阵与 60 秒思考计时</span>
+            </span>
+            <svg class="ai-entry-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="5" y1="12" x2="19" y2="12" />
+              <polyline points="12 5 19 12 12 19" />
+            </svg>
+          </button>
+        </div>
+
+        <p class="home-footnote">击中机头仅标记该格已毁，不显露机身；完整阵型于终局揭晓。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 等待好友大厅 ==================== -->
+    <section id="view-waiting" class="view-section is-hidden" hidden aria-label="等待好友加入">
+      <div class="waiting-shell">
+        <div class="surface-card waiting-card">
+          <div class="waiting-status">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>等待好友输入相同房间码加入</span>
+          </div>
+
+          <p class="waiting-label">当前房间码</p>
+          <div id="waiting-room-code" class="waiting-code selectable">------</div>
+
+          <p class="waiting-tip">好友在本页面输入上方房间码，或直接打开邀请链接即可同步开局。</p>
+
+          <div class="waiting-actions">
+            <button id="btn-copy-link" type="button" class="btn btn-primary">复制邀请链接</button>
+            <button id="btn-copy-code" type="button" class="btn btn-secondary">复制房间码</button>
+          </div>
+
+          <div id="waiting-link-box" class="invite-link-box is-hidden" hidden>
+            <label class="field-label" for="waiting-invite-url">邀请链接（可手动选中复制）</label>
+            <input id="waiting-invite-url" class="text-input invite-url-input selectable" type="text" readonly />
+          </div>
+
+          <div class="waiting-footer">
+            <button id="btn-leave-waiting" type="button" class="text-link-btn">离开房间</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 双方同步布阵 ==================== -->
+    <section id="view-placing" class="view-section is-hidden" hidden aria-label="布阵阶段">
+      <div class="phase-header">
+        <div class="phase-meta">
+          <span id="placing-mode-tag" class="meta-chip">房间 ------</span>
+          <span id="placing-peer-status" class="peer-status">对方布阵中</span>
+        </div>
+        <div class="timer-group" aria-label="布阵倒计时">
+          <span class="timer-label">布阵剩余</span>
+          <span id="placing-timer" class="timer-value">03:00</span>
+        </div>
+      </div>
+
+      <div class="placing-layout">
+        <div class="surface-card board-panel">
+          <div class="board-stage-inner">
+            <div class="board-square">
+              <div id="place-board" class="grid-board grid-board-place" role="grid" aria-label="10乘10布阵棋盘"></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="surface-card placing-sidebar">
+          <div class="sidebar-head">
+            <h2 class="section-title">布置 3 架飞机</h2>
+            <span id="place-progress" class="subtle-meta">0 / 3</span>
+          </div>
+
+          <div id="place-slots" class="slot-list" role="group" aria-label="飞机槽位">
+            <button type="button" class="slot-item is-selected" data-slot="0">
+              <span class="slot-index">1号机</span>
+              <span id="slot-status-0" class="slot-state">待放 ↑</span>
+            </button>
+            <button type="button" class="slot-item" data-slot="1">
+              <span class="slot-index">2号机</span>
+              <span id="slot-status-1" class="slot-state">待放 ↑</span>
+            </button>
+            <button type="button" class="slot-item" data-slot="2">
+              <span class="slot-index">3号机</span>
+              <span id="slot-status-2" class="slot-state">待放 ↑</span>
+            </button>
+          </div>
+
+          <p id="place-hint" class="helper-note">点击格点放置飞机，拖动可调整位置，点击旋转换朝向。</p>
+
+          <div class="tool-row">
+            <button id="btn-rotate" type="button" class="btn btn-secondary btn-tool">
+              <svg class="inline-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+              <span>旋转</span>
+            </button>
+            <button id="btn-random" type="button" class="btn btn-secondary btn-tool">
+              <svg class="inline-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 3 21 3 21 8" />
+                <line x1="4" y1="20" x2="21" y2="3" />
+                <polyline points="21 16 21 21 16 21" />
+                <line x1="15" y1="15" x2="21" y2="21" />
+                <line x1="4" y1="4" x2="9" y2="9" />
+              </svg>
+              <span>随机</span>
+            </button>
+            <button id="btn-clear" type="button" class="btn btn-secondary btn-tool">清空</button>
+          </div>
+
+          <button id="btn-submit-planes" type="button" class="btn btn-primary btn-full" disabled>
+            完成布阵（可提前开始）
+          </button>
+
+          <p id="placing-wait-note" class="waiting-inline is-hidden" hidden>
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>已完成布阵，等待对方准备就绪…</span>
+          </p>
+
+          <div class="sidebar-footer">
+            <button id="btn-placing-leave" type="button" class="text-link-btn">退出房间</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 实时交替对战 ==================== -->
+    <section id="view-playing" class="view-section is-hidden" hidden aria-label="对战阶段">
+      <div class="surface-card battle-topbar">
+        <div class="battle-topbar-main">
+          <div class="turn-summary">
+            <span id="turn-dot" class="turn-dot is-mine" aria-hidden="true"></span>
+            <div>
+              <div id="turn-indicator" class="turn-title">轮到你进攻</div>
+              <div class="turn-subline">
+                <span id="battle-room-tag">房间 ------</span>
+                <span id="peer-online-badge" class="peer-offline-tag is-hidden" hidden>· 对方暂时离线，等待重连</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="turn-clock-wrap">
+            <span class="timer-label">本回合</span>
+            <span id="turn-timer" class="timer-value">01:00</span>
+          </div>
+
+          <div class="remain-summary">
+            <div class="remain-item">
+              <span class="remain-label">敌方机头</span>
+              <span id="battle-remain-enemy" class="remain-count">3 / 3</span>
+            </div>
+            <span class="remain-divider" aria-hidden="true"></span>
+            <div class="remain-item">
+              <span class="remain-label">我方机头</span>
+              <span id="battle-remain-my" class="remain-count">3 / 3</span>
+            </div>
+          </div>
+        </div>
+        <div class="turn-progress-track" aria-hidden="true">
+          <div id="turn-progress-bar" class="turn-progress-fill"></div>
+        </div>
+      </div>
+
+      <div id="battle-log" class="battle-log" role="status">点击敌方空域发起侦察，每回合限 60 秒思考。</div>
+
+      <div class="mobile-board-tabs" role="tablist" aria-label="棋盘视图切换">
+        <button id="btn-mobile-enemy" type="button" class="tab-btn is-active" role="tab" aria-selected="true">敌方空域</button>
+        <button id="btn-mobile-mine" type="button" class="tab-btn" role="tab" aria-selected="false">
+          <span>我的阵地</span>
+          <span id="mine-hit-dot" class="hit-dot is-hidden" hidden></span>
+        </button>
+      </div>
+
+      <div class="battle-stage">
+        <div id="panel-enemy-board" class="surface-card board-panel board-panel-main">
+          <div class="board-panel-head">
+            <h2 class="board-panel-title">敌方空域</h2>
+            <div class="tool-toggle" role="group" aria-label="操作模式">
+              <button id="btn-mode-attack" type="button" class="toggle-opt is-active">进攻</button>
+              <button id="btn-mode-flag" type="button" class="toggle-opt">标记 O</button>
+            </div>
+          </div>
+
+          <div class="board-stage-inner">
+            <div class="board-square">
+              <div id="enemy-board" class="grid-board grid-board-battle" role="grid" aria-label="敌方10乘10空域"></div>
+            </div>
+          </div>
+
+          <div class="board-legend">
+            <span class="legend-item"><span class="legend-swatch swatch-miss"></span>空</span>
+            <span class="legend-item"><span class="legend-swatch swatch-hit"></span>机身</span>
+            <span class="legend-item"><span class="legend-swatch swatch-kill"></span>机头已毁（不显形）</span>
+            <span class="legend-item"><span class="legend-swatch swatch-flag"></span>标记 O</span>
+          </div>
+          <p class="board-tip">桌面端右键格点可随时标记或取消 O（仅自己可见）</p>
+        </div>
+
+        <div id="panel-my-board" class="surface-card board-panel board-panel-side">
+          <div class="board-panel-head">
+            <h2 class="board-panel-title">我的阵地</h2>
+            <span id="my-board-sub" class="subtle-meta">受击实时同步</span>
+          </div>
+
+          <div class="board-stage-inner board-stage-compact">
+            <div class="board-square">
+              <div id="my-board" class="grid-board grid-board-readonly" role="grid" aria-label="我方10乘10阵地"></div>
+            </div>
+          </div>
+
+          <div class="board-legend">
+            <span class="legend-item"><span class="legend-swatch swatch-head"></span>机头</span>
+            <span class="legend-item"><span class="legend-swatch swatch-body"></span>机身</span>
+            <span class="legend-item"><span class="legend-swatch swatch-hit"></span>被中</span>
+            <span class="legend-item"><span class="legend-swatch swatch-kill"></span>被毁</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="battle-footer">
+        <button id="btn-battle-leave" type="button" class="text-link-btn">离开对局</button>
+      </div>
+    </section>
+
+    <!-- ==================== 5. 终局结算与双方完整复盘 ==================== -->
+    <section id="view-finished" class="view-section is-hidden" hidden aria-label="对局结算与复盘">
+      <div id="result-header-card" class="surface-card result-header-card">
+        <div class="result-emblem" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M31 5L15 21" />
+            <path d="M31 5L21 31L15 21L5 15L31 5Z" />
+          </svg>
+        </div>
+        <h2 id="result-title" class="result-heading">胜利</h2>
+        <p id="result-reason" class="result-sub">成功击毁对方全部 3 个机头</p>
+
+        <div class="result-stats">
+          <div class="stat-cell">
+            <span id="stat-my-shots" class="stat-num">0</span>
+            <span class="stat-lbl">我的步数</span>
+          </div>
+          <div class="stat-cell">
+            <span id="stat-my-acc" class="stat-num">0%</span>
+            <span class="stat-lbl">我的命中率</span>
+          </div>
+          <div class="stat-cell">
+            <span id="stat-enemy-shots" class="stat-num">0</span>
+            <span class="stat-lbl">对方步数</span>
+          </div>
+          <div class="stat-cell">
+            <span id="stat-enemy-acc" class="stat-num">0%</span>
+            <span class="stat-lbl">对方命中率</span>
+          </div>
+        </div>
+
+        <p id="rematch-hint" class="rematch-hint is-hidden" hidden></p>
+
+        <div class="result-actions">
+          <button id="btn-rematch" type="button" class="btn btn-primary">再来一局</button>
+          <button id="btn-result-home" type="button" class="btn btn-secondary">返回首页</button>
+        </div>
+      </div>
+
+      <div class="replay-stage">
+        <div class="surface-card board-panel">
+          <div class="board-panel-head">
+            <h3 class="board-panel-title">敌方完整阵型</h3>
+            <span class="subtle-meta">我的进攻复盘</span>
+          </div>
+          <div class="board-stage-inner">
+            <div class="board-square">
+              <div id="replay-enemy-board" class="grid-board grid-board-readonly" role="grid" aria-label="敌方完整复盘棋盘"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card board-panel">
+          <div class="board-panel-head">
+            <h3 class="board-panel-title">我的完整阵型</h3>
+            <span class="subtle-meta">对方进攻复盘</span>
+          </div>
+          <div class="board-stage-inner">
+            <div class="board-square">
+              <div id="replay-my-board" class="grid-board grid-board-readonly" role="grid" aria-label="我方完整复盘棋盘"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="replay-legend-bar">
+        <span class="legend-item"><span class="legend-swatch swatch-head"></span>机头</span>
+        <span class="legend-item"><span class="legend-swatch swatch-body"></span>机身</span>
+        <span class="legend-item"><span class="legend-swatch swatch-hit"></span>命中机身</span>
+        <span class="legend-item"><span class="legend-swatch swatch-kill"></span>击毁机头</span>
+        <span class="legend-item"><span class="legend-swatch swatch-miss"></span>打空</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 规则弹窗 ==================== -->
+  <div id="modal-rules" class="modal-mask is-hidden" hidden role="dialog" aria-modal="true" aria-labelledby="modal-rules-title">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h3 id="modal-rules-title" class="section-title">玩法规则</h3>
+        <button id="btn-rules-close" type="button" class="ghost-btn" aria-label="关闭规则">关闭</button>
+      </div>
+
+      <div class="rules-figure" aria-label="单架飞机10格占位示意">
+        <div class="mini-plane-grid">
+          <span class="mp"></span><span class="mp"></span><span class="mp mp-head"></span><span class="mp"></span><span class="mp"></span>
+          <span class="mp mp-body"></span><span class="mp mp-body"></span><span class="mp mp-body"></span><span class="mp mp-body"></span><span class="mp mp-body"></span>
+          <span class="mp"></span><span class="mp"></span><span class="mp mp-body"></span><span class="mp"></span><span class="mp"></span>
+          <span class="mp"></span><span class="mp mp-body"></span><span class="mp mp-body"></span><span class="mp mp-body"></span><span class="mp"></span>
+        </div>
+        <p class="rules-figure-cap">每架飞机占 10 格（1 机头 + 9 机身），仅可朝上下左右摆放，不可越界或重叠。</p>
+      </div>
+
+      <ul class="rules-points">
+        <li><strong>同码配对</strong>：两位玩家输入同一个 6 位房间码即可自动进入同一房间，同步开始 3 分钟布阵；双方提前提交则立即开战，超时自动随机补齐。</li>
+        <li><strong>交替攻防</strong>：每回合限 60 秒思考，超时自动跳过本回合轮到对方进攻。</li>
+        <li><strong>击毁不显形</strong>：打中机头仅标记该格为已毁，不会暴露该架飞机其余机身格，保留纯粹推理。</li>
+        <li><strong>推理标记</strong>：对战时右键点击未探索格点（或切换「标记 O」模式）可本地标记或取消 <strong>O</strong>，不向对方公开。</li>
+        <li><strong>胜负复盘</strong>：先击毁对方全部 3 个机头即获胜，终局揭晓双方完整 3 架飞机阵型。</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ==================== 离开确认弹窗 ==================== -->
+  <div id="modal-confirm" class="modal-mask is-hidden" hidden role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title">
+    <div class="modal-panel modal-panel-sm">
+      <h3 id="modal-confirm-title" class="section-title">离开当前房间？</h3>
+      <p id="modal-confirm-desc" class="section-desc">离开后将结束当前连接并返回首页，确定要退出吗？</p>
+      <div class="modal-footer-row">
+        <button id="btn-confirm-cancel" type="button" class="btn btn-secondary">继续游戏</button>
+        <button id="btn-confirm-ok" type="button" class="btn btn-primary">确认离开</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 联机浮窗聊天（仅双人联机房间可见） ==================== -->
+  <div id="chat-widget" class="chat-widget is-hidden" hidden>
+    <div id="chat-panel" class="chat-panel surface-card is-hidden" hidden role="dialog" aria-label="对局聊天">
+      <div class="chat-head">
+        <span class="chat-head-title">对局聊天</span>
+        <button id="btn-chat-close" type="button" class="ghost-btn chat-close-btn" aria-label="收起聊天">收起</button>
+      </div>
+      <div id="chat-list" class="chat-list" aria-live="polite"></div>
+      <div class="chat-footer">
+        <div class="chat-input-row">
+          <input
+            id="chat-input"
+            class="text-input chat-input"
+            type="text"
+            maxlength="50"
+            autocomplete="off"
+            placeholder="输入简短消息（限50字）"
+          />
+          <button id="btn-chat-send" type="button" class="btn btn-primary chat-send-btn" disabled>发送</button>
+        </div>
+        <span id="chat-counter" class="chat-counter">0/50</span>
+      </div>
+    </div>
+
+    <button id="chat-preview" type="button" class="chat-preview is-hidden" hidden aria-label="查看新消息"></button>
+
+    <button id="btn-chat-toggle" type="button" class="chat-launcher" aria-expanded="false" aria-controls="chat-panel">
+      <svg class="inline-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+      </svg>
+      <span>聊天</span>
+      <span id="chat-unread" class="chat-unread is-hidden" hidden>0</span>
+    </button>
+  </div>
+
+  <div id="toast" class="toast is-hidden" hidden role="status" aria-live="polite"></div>
+
+  <script defer src="/shared/rules.js"></script>
+  <script defer src="/app.js"></script>
+</body>
+</html>

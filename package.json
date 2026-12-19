@@ -1,0 +1,13 @@
+{
+  "name": "find-plane-head-online",
+  "version": "1.0.0",
+  "description": "找飞机头 — 双人同步实时联机 Web 对战版（零外部依赖）",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node scripts/test_rules.mjs && node scripts/test_server.mjs"
+  }
+}
