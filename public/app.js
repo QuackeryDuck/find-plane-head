@@ -3,11 +3,26 @@
 
   var COL_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
   var DIR_ARROW = { UP: '↑', RIGHT: '→', DOWN: '↓', LEFT: '←' };
-  var PLACE_TIMEOUT_MS = 180000;
+  var PLACE_TIMEOUT_MS = 60000;
   var TURN_TIMEOUT_MS = 60000;
   var CHAT_MAX_CHARS = 50;
+  var NICKNAME_MAX_CHARS = 12;
   var SESSION_KEY = 'plane_online_session_v1';
   var SOUND_KEY = 'plane_online_sound_v1';
+
+  var CHAT_STICKERS = [
+    { id: 'hello', label: '你好', src: '/stickers/hello.png' },
+    { id: 'nani', label: '纳尼', src: '/stickers/nani.png' },
+    { id: 'smug', label: '得意', src: '/stickers/smug.png' },
+    { id: 'sad', label: '伤心', src: '/stickers/sad.png' },
+    { id: 'shy', label: '害羞', src: '/stickers/shy.png' },
+    { id: 'think', label: '思考', src: '/stickers/think.png' },
+    { id: 'angry', label: '生气', src: '/stickers/angry.png' }
+  ];
+  var STICKER_BY_ID = {};
+  for (var si = 0; si < CHAT_STICKERS.length; si += 1) {
+    STICKER_BY_ID[CHAT_STICKERS[si].id] = CHAT_STICKERS[si];
+  }
 
   // Crisp minimalist inline SVG markers (zero emoji spam)
   var SVG_HEAD = {
@@ -462,6 +477,7 @@
     // Online Chat
     chatMessages: [],
     chatOpen: false,
+    chatStickersOpen: false,
     chatUnread: 0,
     chatPreviewTimer: null
   };
@@ -496,7 +512,6 @@
     dom.inputNickname = $('input-nickname');
     dom.homeError = $('home-error');
     dom.btnJoinOrCreate = $('btn-join-or-create');
-    dom.btnCreateRandom = $('btn-create-random');
     dom.btnAiMode = $('btn-ai-mode');
 
     dom.waitingRoomCode = $('waiting-room-code');
@@ -568,6 +583,8 @@
     dom.chatPanel = $('chat-panel');
     dom.btnChatClose = $('btn-chat-close');
     dom.chatList = $('chat-list');
+    dom.chatStickerTray = $('chat-sticker-tray');
+    dom.btnChatStickers = $('btn-chat-stickers');
     dom.chatInput = $('chat-input');
     dom.btnChatSend = $('btn-chat-send');
     dom.chatCounter = $('chat-counter');
@@ -757,13 +774,109 @@
     hideEl(dom.chatPreview);
   }
 
+  function getStickerSpec(stickerId) {
+    if (typeof stickerId !== 'string' || !hasOwn(STICKER_BY_ID, stickerId)) {
+      return null;
+    }
+    return STICKER_BY_ID[stickerId];
+  }
+
+  function closeStickerTray() {
+    state.chatStickersOpen = false;
+    hideEl(dom.chatStickerTray);
+    if (dom.btnChatStickers) {
+      dom.btnChatStickers.classList.remove('is-active');
+      dom.btnChatStickers.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function toggleStickerTray() {
+    if (state.mode !== 'online' || !state.roomCode) {
+      return;
+    }
+    state.chatStickersOpen = !state.chatStickersOpen;
+    if (state.chatStickersOpen) {
+      showEl(dom.chatStickerTray);
+    } else {
+      hideEl(dom.chatStickerTray);
+    }
+    if (dom.btnChatStickers) {
+      dom.btnChatStickers.classList.toggle('is-active', state.chatStickersOpen);
+      dom.btnChatStickers.setAttribute('aria-expanded', state.chatStickersOpen ? 'true' : 'false');
+    }
+  }
+
+  function buildStickerTray() {
+    if (!dom.chatStickerTray) {
+      return;
+    }
+    dom.chatStickerTray.textContent = '';
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < CHAT_STICKERS.length; i += 1) {
+      var st = CHAT_STICKERS[i];
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sticker-option';
+      btn.setAttribute('data-sticker-id', st.id);
+      btn.setAttribute('aria-label', '发送表情 ' + st.label);
+
+      var img = document.createElement('img');
+      img.className = 'sticker-thumb';
+      img.src = st.src;
+      img.alt = st.label;
+      img.loading = 'lazy';
+
+      var lbl = document.createElement('span');
+      lbl.textContent = st.label;
+
+      btn.appendChild(img);
+      btn.appendChild(lbl);
+      frag.appendChild(btn);
+    }
+    dom.chatStickerTray.appendChild(frag);
+  }
+
+  function sendStickerMessage(stickerId) {
+    if (state.mode !== 'online' || !state.roomCode) {
+      return;
+    }
+    var spec = getStickerSpec(stickerId);
+    if (!spec) {
+      return;
+    }
+    closeStickerTray();
+    playSound('tap');
+    sendWs('chat_send', { stickerId: spec.id }).catch(function () {
+      showToast('表情发送失败，请检查网络连接');
+    });
+  }
+
   function showChatPreview(msg) {
     if (!dom.chatPreview || state.chatOpen || state.mode !== 'online') {
       return;
     }
     var sender = (msg && msg.senderNickname) ? String(msg.senderNickname) : '对方';
-    var body = (msg && msg.text) ? String(msg.text) : '';
-    dom.chatPreview.textContent = sender + '：' + body;
+    var stickerSpec = msg && msg.kind === 'sticker' ? getStickerSpec(msg.stickerId) : null;
+
+    dom.chatPreview.textContent = '';
+    if (stickerSpec) {
+      var thumb = document.createElement('img');
+      thumb.className = 'chat-preview-thumb';
+      thumb.src = stickerSpec.src;
+      thumb.alt = stickerSpec.label;
+      dom.chatPreview.appendChild(thumb);
+    }
+
+    var textSpan = document.createElement('span');
+    textSpan.className = 'chat-preview-text';
+    if (stickerSpec) {
+      textSpan.textContent = sender + '：[' + stickerSpec.label + ']';
+    } else {
+      var body = (msg && msg.text) ? String(msg.text) : '';
+      textSpan.textContent = sender + '：' + body;
+    }
+    dom.chatPreview.appendChild(textSpan);
+
     showEl(dom.chatPreview);
     if (state.chatPreviewTimer) {
       clearTimeout(state.chatPreviewTimer);
@@ -795,6 +908,7 @@
       updateChatComposer();
     } else {
       hideChatPreview();
+      closeStickerTray();
       state.chatOpen = false;
       hideEl(dom.chatPanel);
       hideEl(dom.chatWidget);
@@ -813,7 +927,7 @@
     if (!state.chatMessages.length) {
       var empty = document.createElement('p');
       empty.className = 'chat-empty';
-      empty.textContent = '发句简短的话打个招呼吧（限50字）';
+      empty.textContent = '发句简短的话或表情打个招呼吧（限50字）';
       dom.chatList.appendChild(empty);
       return;
     }
@@ -830,18 +944,65 @@
       meta.className = 'chat-meta';
       var senderLabel = isMine ? '我' : (msg.senderNickname || '对方');
       meta.textContent = senderLabel + ' · ' + formatChatTime(msg.sentAt);
-
-      var bubble = document.createElement('div');
-      bubble.className = 'chat-bubble';
-      bubble.textContent = msg.text;
-
       item.appendChild(meta);
-      item.appendChild(bubble);
+
+      var stickerSpec = msg.kind === 'sticker' ? getStickerSpec(msg.stickerId) : null;
+      if (stickerSpec) {
+        var card = document.createElement('div');
+        card.className = 'chat-sticker-card';
+
+        var img = document.createElement('img');
+        img.className = 'chat-sticker-img';
+        img.src = stickerSpec.src;
+        img.alt = stickerSpec.label;
+        img.loading = 'lazy';
+
+        card.appendChild(img);
+        item.appendChild(card);
+      } else {
+        var bubble = document.createElement('div');
+        bubble.className = 'chat-bubble';
+        bubble.textContent = msg.text;
+        item.appendChild(bubble);
+      }
+
       frag.appendChild(item);
     }
 
     dom.chatList.appendChild(frag);
     dom.chatList.scrollTop = dom.chatList.scrollHeight;
+  }
+
+  function normalizeIncomingChatItem(m, fallbackId) {
+    if (!m || typeof m !== 'object') {
+      return null;
+    }
+    var stickerSpec = m.kind === 'sticker' ? getStickerSpec(m.stickerId) : null;
+    if (stickerSpec) {
+      return {
+        id: m.id ? String(m.id) : fallbackId,
+        kind: 'sticker',
+        senderId: m.senderId || '',
+        senderNickname: m.senderNickname || '',
+        stickerId: stickerSpec.id,
+        stickerLabel: stickerSpec.label,
+        text: typeof m.text === 'string' && m.text ? m.text : ('[' + stickerSpec.label + ']'),
+        sentAt: m.sentAt || Date.now()
+      };
+    }
+    if (typeof m.text !== 'string') {
+      return null;
+    }
+    return {
+      id: m.id ? String(m.id) : fallbackId,
+      kind: 'text',
+      senderId: m.senderId || '',
+      senderNickname: m.senderNickname || '',
+      stickerId: '',
+      stickerLabel: '',
+      text: m.text,
+      sentAt: m.sentAt || Date.now()
+    };
   }
 
   function syncChatHistory(messages) {
@@ -860,21 +1021,12 @@
     }
     for (i = 0; i < messages.length; i += 1) {
       var m = messages[i];
-      if (!m || typeof m.text !== 'string') {
+      var entry = normalizeIncomingChatItem(m, 'hist_' + i + '_' + ((m && m.sentAt) || 0));
+      if (!entry || seen[entry.id]) {
         continue;
       }
-      var id = m.id ? String(m.id) : ('hist_' + i + '_' + (m.sentAt || 0));
-      if (seen[id]) {
-        continue;
-      }
-      seen[id] = true;
-      merged.push({
-        id: id,
-        senderId: m.senderId || '',
-        senderNickname: m.senderNickname || '',
-        text: m.text,
-        sentAt: m.sentAt || Date.now()
-      });
+      seen[entry.id] = true;
+      merged.push(entry);
     }
     if (merged.length > 50) {
       merged = merged.slice(merged.length - 50);
@@ -884,22 +1036,15 @@
   }
 
   function appendChatMessage(msg) {
-    if (!msg || typeof msg.text !== 'string') {
+    var entry = normalizeIncomingChatItem(msg, 'msg_' + Date.now() + '_' + state.chatMessages.length);
+    if (!entry) {
       return;
     }
-    var id = msg.id ? String(msg.id) : ('msg_' + Date.now() + '_' + state.chatMessages.length);
     for (var i = 0; i < state.chatMessages.length; i += 1) {
-      if (state.chatMessages[i].id === id) {
+      if (state.chatMessages[i].id === entry.id) {
         return;
       }
     }
-    var entry = {
-      id: id,
-      senderId: msg.senderId || '',
-      senderNickname: msg.senderNickname || '',
-      text: msg.text,
-      sentAt: msg.sentAt || Date.now()
-    };
     state.chatMessages.push(entry);
     if (state.chatMessages.length > 50) {
       state.chatMessages.shift();
@@ -954,6 +1099,7 @@
   }
 
   function closeChatPanel() {
+    closeStickerTray();
     state.chatOpen = false;
     hideEl(dom.chatPanel);
     dom.btnChatToggle.setAttribute('aria-expanded', 'false');
@@ -990,6 +1136,7 @@
 
   function resetChatState() {
     hideChatPreview();
+    closeStickerTray();
     state.chatMessages = [];
     state.chatOpen = false;
     state.chatUnread = 0;
@@ -1551,6 +1698,13 @@
       }
       if (state.view === 'home') {
         showHomeError(msg);
+        if (payload.code === 'DUPLICATE_NICKNAME' || payload.code === 'NICKNAME_REQUIRED') {
+          try {
+            dom.inputNickname.focus();
+          } catch (e) {
+            // Ignore focus errors
+          }
+        }
       } else {
         showToast(msg, 2800);
       }
@@ -2426,7 +2580,7 @@
     if (state.view === 'placing' && state.status === 'PLACING') {
       var remainPlace = Math.max(0, state.phaseEndsAt - now);
       dom.placingTimer.textContent = formatTimer(remainPlace);
-      dom.placingTimer.classList.toggle('is-warning', remainPlace <= 30000);
+      dom.placingTimer.classList.toggle('is-warning', remainPlace <= 15000);
 
       if (state.mode === 'ai' && remainPlace <= 0 && !state.myReady) {
         handleAiPlacementTimeout();
@@ -2875,12 +3029,29 @@
       }
     });
 
+    dom.inputNickname.addEventListener('input', function () {
+      showHomeError('');
+    });
+
+    dom.inputNickname.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        dom.btnJoinOrCreate.click();
+      }
+    });
+
     dom.btnJoinOrCreate.addEventListener('click', function () {
       var code = normalizeRoomCode(dom.inputRoomCode.value);
-      var nickname = (dom.inputNickname.value || '').trim().slice(0, 12);
+      var rawNickname = (dom.inputNickname.value || '').trim();
+      var nickname = Array.from(rawNickname).slice(0, NICKNAME_MAX_CHARS).join('');
       if (code.length !== 6) {
         showHomeError('请输入完整的 6 位字母或数字房间码');
         dom.inputRoomCode.focus();
+        return;
+      }
+      if (!nickname) {
+        showHomeError('请先填写你的称呼');
+        dom.inputNickname.focus();
         return;
       }
       showHomeError('');
@@ -2888,17 +3059,6 @@
       state.mode = 'online';
       state.nickname = nickname;
       sendWs('join_or_create', { roomCode: code, nickname: nickname }).catch(function () {
-        showHomeError('连接服务器失败，请确认服务已启动后重试');
-      });
-    });
-
-    dom.btnCreateRandom.addEventListener('click', function () {
-      var nickname = (dom.inputNickname.value || '').trim().slice(0, 12);
-      showHomeError('');
-      playSound('tap');
-      state.mode = 'online';
-      state.nickname = nickname;
-      sendWs('create_room', { nickname: nickname }).catch(function () {
         showHomeError('连接服务器失败，请确认服务已启动后重试');
       });
     });
@@ -3054,6 +3214,25 @@
     dom.btnChatSend.addEventListener('click', function () {
       submitChatMessage();
     });
+
+    dom.btnChatStickers.addEventListener('click', function () {
+      playSound('tap');
+      toggleStickerTray();
+    });
+
+    dom.chatStickerTray.addEventListener('click', function (event) {
+      var btn = event.target;
+      while (btn && btn !== dom.chatStickerTray && !btn.getAttribute('data-sticker-id')) {
+        btn = btn.parentNode;
+      }
+      if (!btn || btn === dom.chatStickerTray) {
+        return;
+      }
+      var stickerId = btn.getAttribute('data-sticker-id');
+      if (stickerId) {
+        sendStickerMessage(stickerId);
+      }
+    });
   }
 
   /* ==================== 启动初始化 ==================== */
@@ -3070,6 +3249,7 @@
     replayMyCells = buildBoardGrid(dom.replayMyBoard, '我方复盘');
 
     bindEvents();
+    buildStickerTray();
     renderChatList();
     updateChatComposer();
 

@@ -48,6 +48,7 @@
       <div class="home-shell">
         <div class="home-intro">
           <h1 class="home-heading">纸笔空战 · 找飞机头</h1>
+          <p class="home-story">061和ytr的高中生活罢了......</p>
           <p class="home-lead">在 10×10 格纸中藏好 3 架飞机，与好友实时轮流侦察，先击毁全部 3 个机头者胜。</p>
         </div>
 
@@ -73,22 +74,22 @@
           </div>
 
           <div class="field-row field-row-compact">
-            <label class="field-label" for="input-nickname">你的称呼（选填）</label>
+            <label class="field-label" for="input-nickname">你的称呼 <span class="required-mark" aria-hidden="true">*</span></label>
             <input
               id="input-nickname"
               class="text-input"
               type="text"
               maxlength="12"
+              required
               autocomplete="off"
-              placeholder="留空则自动分配代号"
+              placeholder="请输入你的称呼（必填）"
             />
           </div>
 
           <p id="home-error" class="form-feedback is-hidden" hidden role="alert"></p>
 
           <div class="btn-stack">
-            <button id="btn-join-or-create" type="button" class="btn btn-primary btn-full">输入同码进入</button>
-            <button id="btn-create-random" type="button" class="btn btn-secondary btn-full">随机创建房间</button>
+            <button id="btn-join-or-create" type="button" class="btn btn-primary btn-full">输入同码进入房间</button>
           </div>
         </div>
 
@@ -96,7 +97,7 @@
           <button id="btn-ai-mode" type="button" class="ai-entry-btn">
             <span class="ai-entry-text">
               <span class="ai-entry-title">单人打电脑</span>
-              <span class="ai-entry-sub">标准推理电脑陪练 · 同样包含 3 分钟布阵与 60 秒思考计时</span>
+              <span class="ai-entry-sub">标准推理电脑陪练 · 同样包含 1 分钟布阵与 60 秒思考计时</span>
             </span>
             <svg class="ai-entry-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="5" y1="12" x2="19" y2="12" />
@@ -149,7 +150,7 @@
         </div>
         <div class="timer-group" aria-label="布阵倒计时">
           <span class="timer-label">布阵剩余</span>
-          <span id="placing-timer" class="timer-value">03:00</span>
+          <span id="placing-timer" class="timer-value">01:00</span>
         </div>
       </div>
 
@@ -414,7 +415,7 @@
       </div>
 
       <ul class="rules-points">
-        <li><strong>同码配对</strong>：两位玩家输入同一个 6 位房间码即可自动进入同一房间，同步开始 3 分钟布阵；双方提前提交则立即开战，超时自动随机补齐。</li>
+        <li><strong>同码配对</strong>：两位玩家填写各自称呼并输入同一个 6 位房间码即可自动进入同一房间，同步开始 1 分钟布阵；双方提前提交则立即开战，超时自动随机补齐。</li>
         <li><strong>交替攻防</strong>：每回合限 60 秒思考，超时自动跳过本回合轮到对方进攻。</li>
         <li><strong>击毁不显形</strong>：打中机头仅标记该格为已毁，不会暴露该架飞机其余机身格，保留纯粹推理。</li>
         <li><strong>推理标记</strong>：对战时右键点击未探索格点（或切换「标记 O」模式）可本地标记或取消 <strong>O</strong>，不向对方公开。</li>
@@ -443,8 +444,17 @@
         <button id="btn-chat-close" type="button" class="ghost-btn chat-close-btn" aria-label="收起聊天">收起</button>
       </div>
       <div id="chat-list" class="chat-list" aria-live="polite"></div>
+      <div id="chat-sticker-tray" class="chat-sticker-tray is-hidden" hidden role="group" aria-label="选择表情包"></div>
       <div class="chat-footer">
         <div class="chat-input-row">
+          <button id="btn-chat-stickers" type="button" class="chat-icon-btn" aria-expanded="false" aria-controls="chat-sticker-tray" aria-label="表情包" title="表情包">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8.5 14.5c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2" />
+              <circle cx="9.2" cy="10" r="0.9" fill="currentColor" stroke="none" />
+              <circle cx="14.8" cy="10" r="0.9" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
           <input
             id="chat-input"
             class="text-input chat-input"

@@ -6,13 +6,24 @@ const DefaultRules = require('../shared/rules.js');
 const ROOM_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_CODE_LENGTH = 6;
 
-const DEFAULT_PLACE_TIMEOUT_MS = 180000; // 3 minutes
+const DEFAULT_PLACE_TIMEOUT_MS = 60000; // 1 minute
 const DEFAULT_TURN_TIMEOUT_MS = 60000; // 1 minute
 const DEFAULT_RECONNECT_GRACE_MS = 60000; // 1 minute
 const DEFAULT_ROOM_IDLE_TTL_MS = 600000; // 10 minutes
 const DEFAULT_CHAT_COOLDOWN_MS = 400; // gentle anti-spam cooldown
+const MAX_NICKNAME_LENGTH = 12; // Unicode code points
 const MAX_CHAT_LENGTH = 50; // Unicode code points
 const MAX_CHAT_HISTORY = 50;
+
+const CHAT_STICKERS = Object.freeze({
+  hello: '你好',
+  nani: '纳尼',
+  smug: '得意',
+  sad: '伤心',
+  shy: '害羞',
+  think: '思考',
+  angry: '生气'
+});
 
 function normalizeRoomCode(raw) {
   if (typeof raw !== 'string') {
@@ -25,13 +36,18 @@ function isValidRoomCode(code) {
   return typeof code === 'string' && /^[A-Z0-9]{6}$/.test(code);
 }
 
-function sanitizeNickname(raw, seat) {
-  const fallback = seat === 0 ? '飞行员 1' : '飞行员 2';
+function normalizeNickname(raw) {
   if (typeof raw !== 'string') {
-    return fallback;
+    return '';
   }
-  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 16);
-  return cleaned || fallback;
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  if (!collapsed) {
+    return '';
+  }
+  const chars = Array.from(collapsed);
+  return chars.length > MAX_NICKNAME_LENGTH
+    ? chars.slice(0, MAX_NICKNAME_LENGTH).join('').trim()
+    : collapsed;
 }
 
 function clonePlanes(planes) {
@@ -198,6 +214,12 @@ class RoomManager {
   }
 
   _handleCreateRoom(ws, payload) {
+    const nickname = normalizeNickname(payload.nickname);
+    if (!nickname) {
+      this._sendError(ws, 'NICKNAME_REQUIRED', '请先填写你的称呼');
+      return;
+    }
+
     let code = '';
     if (payload.roomCode !== undefined && payload.roomCode !== null && String(payload.roomCode).trim() !== '') {
       code = normalizeRoomCode(String(payload.roomCode));
@@ -220,7 +242,7 @@ class RoomManager {
     this._detachSocketFromAnyRoom(ws);
 
     const room = this._createRoomRecord(code);
-    const player = this._createPlayerRecord(0, payload.nickname);
+    const player = this._createPlayerRecord(0, nickname);
     room.players.push(player);
     this.rooms.set(code, room);
 
@@ -244,13 +266,19 @@ class RoomManager {
       return;
     }
 
+    const nickname = normalizeNickname(payload.nickname);
+    if (!nickname) {
+      this._sendError(ws, 'NICKNAME_REQUIRED', '请先填写你的称呼');
+      return;
+    }
+
     const room = this.rooms.get(code);
     if (!room) {
       this._sendError(ws, 'ROOM_NOT_FOUND', '房间不存在，请核对房间码');
       return;
     }
 
-    this._joinExistingRoom(ws, room, payload.nickname);
+    this._joinExistingRoom(ws, room, nickname);
   }
 
   _handleJoinOrCreate(ws, payload) {
@@ -260,13 +288,19 @@ class RoomManager {
       return;
     }
 
-    const existing = this.rooms.get(code);
-    if (!existing) {
-      this._handleCreateRoom(ws, { roomCode: code, nickname: payload.nickname });
+    const nickname = normalizeNickname(payload.nickname);
+    if (!nickname) {
+      this._sendError(ws, 'NICKNAME_REQUIRED', '请先填写你的称呼');
       return;
     }
 
-    this._joinExistingRoom(ws, existing, payload.nickname);
+    const existing = this.rooms.get(code);
+    if (!existing) {
+      this._handleCreateRoom(ws, { roomCode: code, nickname });
+      return;
+    }
+
+    this._joinExistingRoom(ws, existing, nickname);
   }
 
   _joinExistingRoom(ws, room, nickname) {
@@ -283,6 +317,15 @@ class RoomManager {
 
     if (room.status !== 'WAITING') {
       this._sendError(ws, 'ROOM_ALREADY_STARTED', '该房间已经开始对局');
+      return;
+    }
+
+    const normalizedCandidate = nickname.trim().toLowerCase();
+    const hasDuplicateNickname = room.players.some(
+      (p) => !p.left && p.nickname.trim().toLowerCase() === normalizedCandidate
+    );
+    if (hasDuplicateNickname) {
+      this._sendError(ws, 'DUPLICATE_NICKNAME', '房间内已有相同称呼的玩家，请换一个称呼');
       return;
     }
 
@@ -563,6 +606,48 @@ class RoomManager {
     }
     const { room, player } = ctx;
 
+    const hasStickerField = Object.prototype.hasOwnProperty.call(payload, 'stickerId')
+      && payload.stickerId !== undefined
+      && payload.stickerId !== null;
+
+    if (hasStickerField) {
+      const stickerId = typeof payload.stickerId === 'string' ? payload.stickerId.trim() : '';
+      if (!stickerId || !Object.prototype.hasOwnProperty.call(CHAT_STICKERS, stickerId)) {
+        this._sendError(ws, 'INVALID_STICKER', '无效的表情包');
+        return;
+      }
+
+      const now = Date.now();
+      if (this.chatCooldownMs > 0 && player.lastChatAt > 0 && (now - player.lastChatAt) < this.chatCooldownMs) {
+        this._sendError(ws, 'CHAT_RATE_LIMIT', '发送太快了，请稍候');
+        return;
+      }
+
+      player.lastChatAt = now;
+      this._touchRoom(room);
+
+      room.chatSeq += 1;
+      const stickerLabel = CHAT_STICKERS[stickerId];
+      const chatMessage = {
+        id: `msg-${room.chatSeq}`,
+        kind: 'sticker',
+        senderId: player.id,
+        senderNickname: player.nickname,
+        stickerId,
+        stickerLabel,
+        text: `[${stickerLabel}]`,
+        sentAt: now
+      };
+
+      room.chatHistory.push(chatMessage);
+      if (room.chatHistory.length > MAX_CHAT_HISTORY) {
+        room.chatHistory.splice(0, room.chatHistory.length - MAX_CHAT_HISTORY);
+      }
+
+      this._broadcast(room, 'chat_message', chatMessage);
+      return;
+    }
+
     const rawText = (payload.text === undefined || payload.text === null)
       ? ''
       : String(payload.text);
@@ -590,6 +675,7 @@ class RoomManager {
     room.chatSeq += 1;
     const chatMessage = {
       id: `msg-${room.chatSeq}`,
+      kind: 'text',
       senderId: player.id,
       senderNickname: player.nickname,
       text,
@@ -926,7 +1012,7 @@ class RoomManager {
       id: seat === 0 ? 'p1' : 'p2',
       seat,
       token: crypto.randomBytes(16).toString('hex'),
-      nickname: sanitizeNickname(nickname, seat),
+      nickname,
       ws: null,
       online: false,
       left: false,
@@ -1096,13 +1182,16 @@ class RoomManager {
 module.exports = {
   RoomManager,
   ROOM_CODE_ALPHABET,
+  CHAT_STICKERS,
   DEFAULT_PLACE_TIMEOUT_MS,
   DEFAULT_TURN_TIMEOUT_MS,
   DEFAULT_RECONNECT_GRACE_MS,
   DEFAULT_ROOM_IDLE_TTL_MS,
   DEFAULT_CHAT_COOLDOWN_MS,
+  MAX_NICKNAME_LENGTH,
   MAX_CHAT_LENGTH,
   MAX_CHAT_HISTORY,
   normalizeRoomCode,
+  normalizeNickname,
   isValidRoomCode
 };

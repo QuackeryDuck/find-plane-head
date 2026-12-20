@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createAppServer } = require('../server/index.js');
+const { createAppServer, MIME_TYPES } = require('../server/index.js');
+const {
+  RoomManager,
+  DEFAULT_PLACE_TIMEOUT_MS,
+  CHAT_STICKERS
+} = require('../server/roomManager.js');
 const Rules = require('../shared/rules.js');
 
 const PLANES_P1 = [
@@ -272,8 +280,25 @@ async function runAll() {
     let activeId;
     let passiveId;
 
-    // 1. HTTP endpoints & static serving checks
-    await test('HTTP /health, /shared/rules.js, and path traversal protection', async () => {
+    // 1. Default config, HTTP endpoints & static image serving checks
+    await test('Default timers (1-min placement), sticker catalog, HTTP /health, /shared/rules.js, static sticker images & traversal protection', async () => {
+      assert.equal(DEFAULT_PLACE_TIMEOUT_MS, 60000);
+      const defaultRm = new RoomManager();
+      assert.equal(defaultRm.placeTimeoutMs, 60000);
+      defaultRm.dispose();
+
+      assert.deepEqual(CHAT_STICKERS, {
+        hello: '你好',
+        nani: '纳尼',
+        smug: '得意',
+        sad: '伤心',
+        shy: '害羞',
+        think: '思考',
+        angry: '生气'
+      });
+      assert.equal(MIME_TYPES['.png'], 'image/png');
+      assert.equal(MIME_TYPES['.webp'], 'image/webp');
+
       const healthRes = await fetch(`${baseUrl}/health`);
       assert.equal(healthRes.status, 200);
       const healthJson = await healthRes.json();
@@ -290,14 +315,90 @@ async function runAll() {
 
       const traversalRes = await fetch(`${baseUrl}/..%2fserver/index.js`);
       assert.ok(traversalRes.status === 403 || traversalRes.status === 404);
+
+      // Verify static image serving for /stickers/*.png and /stickers/*.webp via isolated temp publicDir
+      const tmpPub = fs.mkdtempSync(path.join(os.tmpdir(), 'fph-stickers-'));
+      const stickersDir = path.join(tmpPub, 'stickers');
+      fs.mkdirSync(stickersDir, { recursive: true });
+      fs.writeFileSync(path.join(stickersDir, 'hello.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      fs.writeFileSync(path.join(stickersDir, 'sample.webp'), Buffer.from('RIFF....WEBP'));
+      const imgServer = createAppServer({ port: 0, host: '127.0.0.1', publicDir: tmpPub, heartbeatIntervalMs: 0 });
+      try {
+        const imgInfo = await imgServer.start();
+        const pngRes = await fetch(`${imgInfo.url}/stickers/hello.png`);
+        assert.equal(pngRes.status, 200);
+        assert.equal(pngRes.headers.get('content-type'), 'image/png');
+        assert.match(pngRes.headers.get('cache-control') || '', /max-age=/);
+
+        const webpRes = await fetch(`${imgInfo.url}/stickers/sample.webp`);
+        assert.equal(webpRes.status, 200);
+        assert.equal(webpRes.headers.get('content-type'), 'image/webp');
+        assert.match(webpRes.headers.get('cache-control') || '', /max-age=/);
+      } finally {
+        await imgServer.stop();
+        fs.rmSync(tmpPub, { recursive: true, force: true });
+      }
     });
 
-    // 2. Random room creation code format & join_room check
+    // 2. Required nickname & unique-per-room nickname validation
+    await test('Required nickname (NICKNAME_REQUIRED) & duplicate nickname rejection (DUPLICATE_NICKNAME, case-insensitive)', async () => {
+      const a = await new TestWsClient(wsUrl).connect();
+      const b = await new TestWsClient(wsUrl).connect();
+
+      // Missing / blank nicknames rejected across join_or_create, create_room, join_room
+      a.send('join_or_create', { roomCode: 'NKM234' });
+      assert.equal((await a.waitFor('error')).payload.code, 'NICKNAME_REQUIRED');
+
+      a.send('join_or_create', { roomCode: 'NKM234', nickname: '   ' });
+      assert.equal((await a.waitFor('error')).payload.code, 'NICKNAME_REQUIRED');
+
+      a.send('create_room', { nickname: '' });
+      assert.equal((await a.waitFor('error')).payload.code, 'NICKNAME_REQUIRED');
+
+      // Player A creates room with valid nickname 'Ytr'
+      a.send('join_or_create', { roomCode: 'NKM234', nickname: '  Ytr  ' });
+      const joinedA = await a.waitFor('room_joined');
+      await a.waitFor('room_state');
+      assert.equal(joinedA.payload.nickname, 'Ytr');
+
+      // Player B tries missing nickname on join_room -> NICKNAME_REQUIRED
+      b.send('join_room', { roomCode: 'NKM234', nickname: '   ' });
+      assert.equal((await b.waitFor('error')).payload.code, 'NICKNAME_REQUIRED');
+
+      // Player B tries exact duplicate 'Ytr' -> DUPLICATE_NICKNAME
+      b.send('join_or_create', { roomCode: 'NKM234', nickname: 'Ytr' });
+      assert.equal((await b.waitFor('error')).payload.code, 'DUPLICATE_NICKNAME');
+
+      // Player B tries case-insensitive duplicate 'ytr' -> DUPLICATE_NICKNAME (and still not added)
+      b.send('join_or_create', { roomCode: 'NKM234', nickname: ' ytr ' });
+      assert.equal((await b.waitFor('error')).payload.code, 'DUPLICATE_NICKNAME');
+      assert.equal(app.roomManager.getRoom('NKM234').players.length, 1);
+
+      // Player B uses distinct nickname '061' -> joins cleanly and transitions to PLACING!
+      b.send('join_or_create', { roomCode: 'NKM234', nickname: '061' });
+      const joinedB = await b.waitFor('room_joined');
+      assert.equal(joinedB.payload.nickname, '061');
+      const [stA, stB] = await Promise.all([
+        a.waitFor((m) => m.type === 'room_state' && m.payload.status === 'PLACING'),
+        b.waitFor((m) => m.type === 'room_state' && m.payload.status === 'PLACING')
+      ]);
+      assert.equal(stA.payload.players.length, 2);
+      assert.equal(stB.payload.players.length, 2);
+
+      a.send('leave_room', {});
+      await a.waitFor('room_left');
+      b.send('leave_room', {});
+      await b.waitFor('room_left');
+      await a.close();
+      await b.close();
+    });
+
+    // 3. Random room creation code format & join_room check
     await test('create_room generates 6-char code excluding 0/O/1/I and supports join_room + leave_room', async () => {
       const a = await new TestWsClient(wsUrl).connect();
       const b = await new TestWsClient(wsUrl).connect();
 
-      a.send('create_room', { nickname: 'Alpha' });
+      a.send('create_room', { nickname: '061' });
       const joinedA = await a.waitFor('room_joined');
       const stateA = await a.waitFor('room_state');
 
@@ -312,7 +413,7 @@ async function runAll() {
       assert.equal(typeof pong.payload.serverNow, 'number');
 
       // Join by code
-      b.send('join_room', { roomCode: joinedA.payload.roomCode.toLowerCase(), nickname: 'Beta' });
+      b.send('join_room', { roomCode: joinedA.payload.roomCode.toLowerCase(), nickname: 'ytr' });
       const joinedB = await b.waitFor('room_joined');
       const [placingA, placingB] = await Promise.all([
         a.waitFor((m) => m.type === 'room_state' && m.payload.status === 'PLACING'),
@@ -337,12 +438,12 @@ async function runAll() {
       await b.close();
     });
 
-    // 3. (a) Same room code via join_or_create -> auto enters PLACING with phaseEndsAt
+    // 4. (a) Same room code via join_or_create -> auto enters PLACING with phaseEndsAt
     await test('(a) Two players join_or_create with same code (case/hyphen insensitive) -> auto enters PLACING with phaseEndsAt', async () => {
       c1 = await new TestWsClient(wsUrl).connect();
       c2 = await new TestWsClient(wsUrl).connect();
 
-      c1.send('join_or_create', { roomCode: 'k7m-9p2', nickname: '红方' });
+      c1.send('join_or_create', { roomCode: 'k7m-9p2', nickname: '061' });
       c1Joined = await c1.waitFor('room_joined');
       const c1WaitState = await c1.waitFor('room_state');
 
@@ -353,7 +454,7 @@ async function runAll() {
       assert.equal(c1WaitState.payload.status, 'WAITING');
       assert.equal('allPlanes' in c1WaitState.payload, false);
 
-      c2.send('join_or_create', { roomCode: '  K7M 9P2 ', nickname: '蓝方' });
+      c2.send('join_or_create', { roomCode: '  K7M 9P2 ', nickname: 'ytr' });
       c2Joined = await c2.waitFor('room_joined');
       const [s1, s2] = await Promise.all([
         c1.waitFor((m) => m.type === 'room_state' && m.payload.status === 'PLACING'),
@@ -706,8 +807,8 @@ async function runAll() {
       await c2.close();
     });
 
-    // 10. Online chat (50-char limit, validation, rate limit, reconnect history, rematch persistence)
-    await test('Online chat: 50-char Unicode limit, empty/too-long/rate-limit rejections, reconnect chatMessages', async () => {
+    // 11. Online chat (50-char text + built-in stickers + validation + cooldown + reconnect history)
+    await test('Online chat: 50-char text & 7 built-in stickers, validation, cooldown, and reconnect chatMessages', async () => {
       const a = await new TestWsClient(wsUrl).connect();
       const b = await new TestWsClient(wsUrl).connect();
 
@@ -716,27 +817,28 @@ async function runAll() {
       const notInRoomErr = await a.waitFor('error');
       assert.equal(notInRoomErr.payload.code, 'NOT_IN_ROOM');
 
-      // Join same room
-      a.send('join_or_create', { roomCode: 'CHT529', nickname: '甲' });
+      // Join same room with distinct nicknames
+      a.send('join_or_create', { roomCode: 'CHT529', nickname: '061' });
       const joinedA = await a.waitFor('room_joined');
       const waitStateA = await a.waitFor('room_state');
       assert.deepEqual(waitStateA.payload.chatMessages, []);
 
-      b.send('join_or_create', { roomCode: 'CHT529', nickname: '乙' });
+      b.send('join_or_create', { roomCode: 'CHT529', nickname: 'ytr' });
       await b.waitFor('room_joined');
       await Promise.all([
         a.waitFor((m) => m.type === 'room_state' && m.payload.status === 'PLACING'),
         b.waitFor((m) => m.type === 'room_state' && m.payload.status === 'PLACING')
       ]);
 
-      // Valid Chinese + emoji + newline normalization
+      // Valid Chinese + emoji + newline normalization -> kind: 'text'
       a.send('chat_send', { text: '  你好呀！🚀\n准备起飞  ' });
       const [msgA1, msgB1] = await Promise.all([
         a.waitFor('chat_message'),
         b.waitFor('chat_message')
       ]);
+      assert.equal(msgA1.payload.kind, 'text');
       assert.equal(msgA1.payload.senderId, 'p1');
-      assert.equal(msgA1.payload.senderNickname, '甲');
+      assert.equal(msgA1.payload.senderNickname, '061');
       assert.equal(msgA1.payload.text, '你好呀！🚀 准备起飞');
       assert.equal(typeof msgA1.payload.id, 'string');
       assert.equal(typeof msgA1.payload.sentAt, 'number');
@@ -746,6 +848,13 @@ async function runAll() {
       a.send('chat_send', { text: '太快啦' });
       const rateErr = await a.waitFor('error');
       assert.equal(rateErr.payload.code, 'CHAT_RATE_LIMIT');
+
+      // Invalid stickerId rejected cleanly -> INVALID_STICKER (does not trip cooldown)
+      b.send('chat_send', { stickerId: 'unknown_sticker' });
+      assert.equal((await b.waitFor('error')).payload.code, 'INVALID_STICKER');
+
+      b.send('chat_send', { stickerId: '' });
+      assert.equal((await b.waitFor('error')).payload.code, 'INVALID_STICKER');
 
       // Empty / whitespace-only -> CHAT_EMPTY
       b.send('chat_send', { text: '   \r\n  ' });
@@ -768,12 +877,33 @@ async function runAll() {
         a.waitFor('chat_message'),
         b.waitFor('chat_message')
       ]);
+      assert.equal(msgA2.payload.kind, 'text');
       assert.equal(msgA2.payload.senderId, 'p2');
-      assert.equal(msgA2.payload.senderNickname, '乙');
+      assert.equal(msgA2.payload.senderNickname, 'ytr');
       assert.equal(msgA2.payload.text, text50);
       assert.deepEqual(msgB2.payload, msgA2.payload);
 
-      // Disconnect & reconnect player A -> receives full chatMessages in room_state
+      // Wait past 400ms cooldown, then send built-in sticker 'nani' from player A
+      await delay(420);
+      a.send('chat_send', { stickerId: 'nani' });
+      const [stkA, stkB] = await Promise.all([
+        a.waitFor('chat_message'),
+        b.waitFor('chat_message')
+      ]);
+      assert.equal(stkA.payload.kind, 'sticker');
+      assert.equal(stkA.payload.senderId, 'p1');
+      assert.equal(stkA.payload.senderNickname, '061');
+      assert.equal(stkA.payload.stickerId, 'nani');
+      assert.equal(stkA.payload.stickerLabel, '纳尼');
+      assert.equal(stkA.payload.text, '[纳尼]');
+      assert.equal(typeof stkA.payload.sentAt, 'number');
+      assert.deepEqual(stkB.payload, stkA.payload);
+
+      // Immediate second sticker from player A trips 400ms cooldown
+      a.send('chat_send', { stickerId: 'smug' });
+      assert.equal((await a.waitFor('error')).payload.code, 'CHAT_RATE_LIMIT');
+
+      // Disconnect & reconnect player A -> receives full chatMessages (both text & sticker) in room_state
       await a.close();
       await b.waitFor((m) => m.type === 'peer_status' && m.payload.playerId === 'p1' && m.payload.online === false);
 
@@ -785,9 +915,15 @@ async function runAll() {
       await aRecon.waitFor('room_joined');
       const restored = await aRecon.waitFor('room_state');
       assert.equal(Array.isArray(restored.payload.chatMessages), true);
-      assert.equal(restored.payload.chatMessages.length, 2);
+      assert.equal(restored.payload.chatMessages.length, 3);
+      assert.equal(restored.payload.chatMessages[0].kind, 'text');
       assert.equal(restored.payload.chatMessages[0].text, '你好呀！🚀 准备起飞');
+      assert.equal(restored.payload.chatMessages[1].kind, 'text');
       assert.equal(restored.payload.chatMessages[1].text, text50);
+      assert.equal(restored.payload.chatMessages[2].kind, 'sticker');
+      assert.equal(restored.payload.chatMessages[2].stickerId, 'nani');
+      assert.equal(restored.payload.chatMessages[2].stickerLabel, '纳尼');
+      assert.equal(restored.payload.chatMessages[2].text, '[纳尼]');
 
       await aRecon.close();
       await b.close();

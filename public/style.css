@@ -331,6 +331,13 @@ button:focus-visible {
   letter-spacing: 0.4px;
 }
 
+.home-story {
+  font-size: 13px;
+  color: var(--accent);
+  margin-top: 6px;
+  letter-spacing: 0.3px;
+}
+
 .home-lead {
   font-size: 14px;
   color: var(--ink-secondary);
@@ -364,6 +371,11 @@ button:focus-visible {
   font-weight: 500;
   color: var(--ink-secondary);
   margin-bottom: 6px;
+}
+
+.required-mark {
+  color: var(--cell-kill);
+  margin-left: 2px;
 }
 
 .code-field {
@@ -1435,6 +1447,91 @@ button:focus-visible {
   background: rgba(78, 110, 142, 0.11);
 }
 
+.chat-sticker-card {
+  width: 96px;
+  height: 96px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid rgba(28, 35, 45, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-sticker-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  border-radius: 6px;
+}
+
+.chat-sticker-tray {
+  padding: 10px 10px 8px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sticker-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px 5px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sticker-option:hover {
+  background: var(--surface-muted);
+  border-color: var(--hairline);
+  color: var(--ink);
+}
+
+.sticker-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  display: block;
+  border-radius: 6px;
+}
+
+.chat-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.chat-icon-btn:hover {
+  background: #E9E8E1;
+  color: var(--ink);
+}
+
+.chat-icon-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(78, 110, 142, 0.28);
+  color: var(--accent);
+}
+
 .chat-footer {
   padding: 10px 12px 8px;
   border-top: 1px solid var(--hairline);
@@ -1444,7 +1541,7 @@ button:focus-visible {
 .chat-input-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .chat-input {
@@ -1474,6 +1571,9 @@ button:focus-visible {
 }
 
 .chat-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   max-width: 260px;
   background: var(--surface);
   border: 1px solid var(--hairline);
@@ -1485,10 +1585,22 @@ button:focus-visible {
   color: var(--ink);
   text-align: left;
   cursor: pointer;
+  animation: result-enter 0.2s ease-out both;
+}
+
+.chat-preview-thumb {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.chat-preview-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  animation: result-enter 0.2s ease-out both;
+  min-width: 0;
 }
 
 .chat-launcher {

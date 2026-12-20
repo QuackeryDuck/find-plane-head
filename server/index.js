@@ -16,12 +16,16 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8'
 };
+
+const IMAGE_EXTS = new Set(['.png', '.webp', '.gif', '.jpg', '.jpeg', '.svg', '.ico']);
 
 function getLanIpv4Addresses() {
   const result = [];
@@ -52,10 +56,11 @@ function sendFileResponse(res, method, filePath) {
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const cacheControl = IMAGE_EXTS.has(ext) ? 'public, max-age=3600' : 'no-cache';
     const headers = {
       'Content-Type': contentType,
       'Content-Length': stats.size,
-      'Cache-Control': 'no-cache',
+      'Cache-Control': cacheControl,
       'X-Content-Type-Options': 'nosniff'
     };
 
@@ -259,5 +264,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  createAppServer
+  createAppServer,
+  MIME_TYPES
 };
